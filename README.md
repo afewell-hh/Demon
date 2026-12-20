@@ -3,32 +3,38 @@
 [![CI](https://github.com/afewell-hh/demon/actions/workflows/ci.yml/badge.svg)](https://github.com/afewell-hh/demon/actions/workflows/ci.yml)
 [![Preview: Alpha](https://img.shields.io/badge/Preview-Alpha-6f42c1.svg)](https://github.com/afewell-hh/demon/releases/tag/preview-alpha-1)
 
-**Secure, auditable workflow automation built for regulated delivery teams.**
+**A general platform for building, running and debugging applications that agents help author, with approval gates, policy and an audit trail.**
+
+> **Active goal:** prove the platform with a first app, a server port capacity calculator with three trials, that is authored, executed and inspected from one definition and a real run. The [Active Objective](docs/mvp/01-mvp-contract.md#active-objective--first-app-verified-by-a-real-run) in the MVP contract holds the trials, acceptance evidence, what has been reproduced on `main` (single task works; a second task is currently skipped with exit 0) and what is partial, illustrative or future. Epic [#346](https://github.com/afewell-hh/Demon/issues/346).
 
 ## Why Demon
 
-Modern platform and security groups are stuck between brittle CI/CD pipelines and manual runbooks that quietly drift. Demon exists to let those teams script complex operations with the same rigor they bring to code: declared once, replayed safely, and inspected afterward. A single ritual capsule can roll out a release, rotate credentials, or steer an incident bridge, yet every action is still gated by explicit policy and human approval where needed. Instead of duct-taping bespoke bots, Demon provides a dependable control plane with transparent audit trails that operations, compliance, and engineering can trust.
+Platform and security teams are stuck between brittle CI/CD pipelines and manual runbooks that quietly drift. Demon aims to let them declare operations once, run them under explicit policy and human approval where needed, and inspect what happened afterward. The control-plane pieces (approval gates, policy wards, TTL auto-deny, an Operate UI over recorded runs, contract schemas) exist and are covered by historical M0/M1 records. Multi-step execution, per-step run history and resumption are **not yet working**; the sections below say which claims hold today.
+
+> **Status key used below:** *Today* = observed or covered by tests on `main`; *Design intent* = documented direction, not an observed behavior. See the [evidence](docs/mvp/01-mvp-contract.md#observed-results-vs-source-inspection).
 
 ### Track C: Contracts, Envelopes & Replay
 
-Every workflow step emits a **signed envelope** that captures inputs, outputs, and policy context. The runtime persists those envelopes in NATS JetStream so they can be replayed deterministically, compared across environments, and verified offline. **Idempotency** is enforced by re-hydrating envelopes before executing a capsule; if the payload matches, Demon proves nothing new happened and skips the duplicate. This lets teams retry failed automation, recover from transient outages, and build "approve once, run many" rituals without fear of double execution.
+- **Contracts** (JSON Schemas + WIT) govern capsule interfaces and event shapes. *Today:* schemas and fixtures are validated in CI (`contracts-validate`).
+- **Event storage — today:** the engine's `EventLog` can publish ritual events (started, state transitioned, completed, policy decision) to NATS JetStream with `Nats-Msg-Id = <runId>:<sequence>`, so JetStream drops a duplicate publish of the same sequence within its dedup window. A plain `demonctl run <file>` does **not** write to this log: it prints the result (or writes `result.json` with `--save`) and persists nothing. Not every step or capsule call produces a stored, signed envelope; signature verification today applies to App Pack and contract bundles, not to ritual events.
+- **State reconstruction — today (library only):** `RitualState::replay` folds recorded events into a status and outputs without re-dispatching anything. It is unit-tested; no production path feeds it a run yet, and the NATS-backed replay tests are `#[ignore]`.
+- **Safe resumption — design intent:** re-running a failed run without repeating external side effects needs a per-step completion record and an idempotency key for each step, plus a policy for a step that started but never finished. None of this exists. `demonctl run --replay` is accepted but ignored. Duplicate suppression for capsule execution ("if the payload matches, skip the duplicate") is not implemented; only the JetStream publish dedup above exists.
+- **Envelopes with timestamp, nonce and signature for every step, offline-verifiable history, and fingerprint-matched replay** remain design intent.
 
-- **Contracts** (JSON Schemas + WIT) govern capsule interfaces and event shapes, ensuring runtime compatibility across dev, staging, and prod.
-- **Envelopes** wrap each event with metadata (timestamp, nonce, signature), making every step portable, auditable, and reproducible.
-- **Replay guarantees** allow operations teams to re-run rituals from checkpoint or re-verify completed workflows without side effects, powered by fingerprint matching and deterministic execution.
+State reconstruction (rebuilding what happened from the record) is not the same as safe resumption (continuing without repeating effects). Only the former exists, and only as a library.
 
 The contract registry keeps schema changes honest, while approval gates ensure humans stay in the loop exactly where their judgment matters.
 
 ## Agent-first Automation
 
-Demon is designed for automated workflows that must survive restarts, handle retries gracefully, and provide audit trails that satisfy compliance requirements. Capsules are agent-like processes that respond to ritual steps, emit events, and declare their capabilities via contracts.
+Demon is intended for workflows authored with agent help and run without one. Capsules are processes that respond to ritual steps, emit events, and declare their capabilities via contracts.
 
-- **Contracts stay ahead of code**: Capsule workflows negotiate via versioned JSON Schemas and WIT definitions stored in `contracts/`, keeping runtime compatibility across environments. Schema validation runs in CI (`contracts-validate` required check) to catch breaking changes before they reach production.
-- **Envelopes make state portable**: Every capsule call, policy decision, and emitted event produces an envelope stored on JetStream, ready for replay, audit, or downstream automation. Each envelope includes a cryptographic signature for offline verification.
-- **Idempotent replays by default**: Rituals hydrate prior envelopes, compare their fingerprints, and only re-execute when inputs change—perfect for "retry without side effects" approvals. This lets operators re-run failed workflows or recover from transient infrastructure issues without double-applying changes.
-- **Guardrails are built in**: Policy wards enforce quotas, time windows, and escalation paths, while approval gates provide human checkpoints with first-writer-wins semantics. All policy decisions emit `policy.decision:v1` events that become part of the audit log.
+- **Contracts stay ahead of code** *(today)*: Capsule workflows negotiate via versioned JSON Schemas and WIT definitions stored in `contracts/`. Schema validation runs in CI (`contracts-validate` required check).
+- **Envelopes make state portable** *(design intent)*: the goal is that every capsule call, policy decision and emitted event is stored with a verifiable signature for audit and replay. Today only the event types listed under Track C can be published to JetStream, and `demonctl run` does not publish them.
+- **Retry without side effects** *(design intent, not implemented)*: the goal is to hydrate prior envelopes, compare fingerprints and re-execute only when inputs change. There is no such check today; a retry executes again.
+- **Guardrails** *(today, per historical M0/M1 records)*: policy wards enforce quotas, time windows and escalation paths, while approval gates provide human checkpoints with first-writer-wins semantics. Policy decisions emit `policy.decision:v1` events. On the local `demonctl run` path, policy is evaluated for the first task only.
 
-**Expectations for capsule authors**: Capsules must be idempotent, emit deterministic events given the same envelope inputs, and respect contract schemas. Non-compliant capsules will fail schema validation or produce replay drift.
+**Expectations for capsule authors**: Capsules should be idempotent, emit deterministic events given the same inputs, and respect contract schemas. Because resumption is not built, idempotency is currently the capsule author's responsibility.
 
 ## Governance Guardrails
 
@@ -143,7 +149,7 @@ cargo run -p demonctl -- flow export --ritual echo --output my_flow.yaml
 # Validate flow manifest (dry-run)
 cargo run -p demonctl -- flow import --file my_flow.json --dry-run
 
-# Submit flow to Agent Flow API (requires JWT)
+# Submit flow to Agent Flow API (requires JWT; validates and returns a digest only — does not yet persist, emit events or execute)
 export DEMONCTL_JWT="your-jwt-token"
 cargo run -p demonctl -- flow import --file my_flow.json --api-url http://localhost:3000
 ```
@@ -190,6 +196,8 @@ For complete versioning policy, contract specifications, and client integration 
 Demon provides visual tools for exploring contracts, visualizing ritual execution, and authoring agent-driven workflows.
 
 ### Canvas UI — Interactive DAG Viewer
+
+> **Illustrative:** the viewer currently renders built-in mock graph data and simulated telemetry, not a real run. Real-run inspection is future work (#353).
 
 View ritual execution flows as interactive force-directed graphs with live telemetry overlays:
 
@@ -260,7 +268,7 @@ curl -H "Authorization: Bearer $JWT_TOKEN" \
      -H "X-Demon-API-Version: v1" \
      http://localhost:3000/api/contracts
 
-# Submit an agent-authored flow
+# Submit an agent-authored flow (validation + digest only; execution not wired — see the Active Objective in docs/mvp/01-mvp-contract.md)
 curl -X POST \
      -H "Authorization: Bearer $JWT_TOKEN" \
      -H "Content-Type: application/json" \
