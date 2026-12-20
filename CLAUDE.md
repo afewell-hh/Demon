@@ -42,9 +42,9 @@
 ---
 
 ## Project Management & Tracking (MVP)
-- **Active goal**: `docs/mvp/03-active-goal.md` states the current objective, acceptance evidence and capability status (epic #346). Checked boxes below are historical and do not prove the active demo works; record progress as the last independently reproduced behavior with linked evidence.
-- **Single source**: keep MVP scope in `docs/mvp/01-mvp-contract.md` (problem, personas, **M0 must-haves** with acceptance criteria, release criteria).  
-  - **Progress** = checked M0 items / total M0 items × 100. Update checkboxes as capabilities land.
+- **Single source**: `docs/mvp/01-mvp-contract.md` holds the **Active Objective** (goal, acceptance criteria, evidence, capability status; epic #346) and the historical M0/M1 scope.  
+  - **Current progress** = the last independently reproduced user behavior, with linked evidence (see "Progress and evidence" in that file).
+  - **Historical**: the M0 checkbox percentage (checked M0 items / total M0 items × 100) records past milestone delivery only. It does not show the active demonstration works; do not report it as current progress.
 - **Epics list**: `docs/mvp/02-epics.md` — table of epics → link issues/PRs.
 - **Issues**: open a *Story* issue per M0 capability; label with `story`, priority (`p0`/`p1`), and area (`area:backend`/`area:frontend`), milestone `MVP-Alpha`/`MVP-Beta`.
 - **Linkage**: PRs must reference their story (`Fixes #NNN`) and the epic (link in PR body).

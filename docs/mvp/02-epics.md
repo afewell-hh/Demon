@@ -1,4 +1,4 @@
-> Active objective: [03-active-goal.md](./03-active-goal.md) — Epic [#346](https://github.com/afewell-hh/Demon/issues/346) (first verifiable app), story #348. Rows below are historical.
+> Active objective: [Active objective in 01-mvp-contract.md](./01-mvp-contract.md#active-objective--first-app-verified-by-a-real-run) — Epic [#346](https://github.com/afewell-hh/Demon/issues/346) (first verifiable app), story #348. Rows below are historical.
 
 | Epic   | Description | Milestone  | Owner | Status       | Links           |
 |--------|-------------|------------|-------|--------------|-----------------|
