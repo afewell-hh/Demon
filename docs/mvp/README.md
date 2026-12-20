@@ -7,9 +7,11 @@ Minimum Viable Product scope, epics, and progress tracking.
 - [01-mvp-contract.md](./01-mvp-contract.md) — MVP scope, personas, M0 requirements, and acceptance criteria
 - [02-epics.md](./02-epics.md) — Epic breakdown and issue tracking
 
+- [03-active-goal.md](./03-active-goal.md) — Active goal, first app, acceptance evidence, capability status
+
 ## Progress
 
-See the MVP contract for current completion status and remaining work.
+Active progress is the last independently reproduced behavior in [03-active-goal.md](./03-active-goal.md). MVP contract checkboxes are historical records.
 
 ## See Also
 

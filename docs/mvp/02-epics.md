@@ -1,3 +1,5 @@
+> Active objective: [03-active-goal.md](./03-active-goal.md) — Epic [#346](https://github.com/afewell-hh/Demon/issues/346) (first verifiable app), story #348. Rows below are historical.
+
 | Epic   | Description | Milestone  | Owner | Status       | Links           |
 |--------|-------------|------------|-------|--------------|-----------------|
 | MVP-E1 | Core Execution & Events | MVP-Alpha  | @afewell-hh | Complete  | issues: #56, #57 |

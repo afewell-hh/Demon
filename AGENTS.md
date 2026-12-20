@@ -42,6 +42,7 @@
 ---
 
 ## Project Management & Tracking (MVP)
+- **Active goal**: `docs/mvp/03-active-goal.md` states the current objective, acceptance evidence and capability status (epic #346). Checked boxes below are historical and do not prove the active demo works; record progress as the last independently reproduced behavior with linked evidence.
 - **Single source**: keep MVP scope in `docs/mvp/01-mvp-contract.md` (problem, personas, **M0 must-haves** with acceptance criteria, release criteria).  
   - **Progress** = checked M0 items / total M0 items × 100. Update checkboxes as capabilities land.
 - **Epics list**: `docs/mvp/02-epics.md` — table of epics → link issues/PRs.

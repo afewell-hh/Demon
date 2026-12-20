@@ -1,5 +1,7 @@
 # Demon MVP — Contract
 
+> **Active objective and progress:** see [03-active-goal.md](./03-active-goal.md). The checkboxes below are historical delivery records for M0/M1; they do not by themselves show the current demonstration works.
+
 ## Problem & Personas
 - Problem: Platform teams need secure, auditable workflow automation with human approval gates and policy enforcement
 - Primary personas: Platform engineers, DevOps teams, security engineers requiring controlled automation

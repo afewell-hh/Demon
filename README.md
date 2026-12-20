@@ -5,6 +5,8 @@
 
 **Secure, auditable workflow automation built for regulated delivery teams.**
 
+> **Active goal:** build and debug a small app (a server port capacity calculator with three trials) from a real run. See [docs/mvp/03-active-goal.md](docs/mvp/03-active-goal.md) for the first app, its trials, the next unfinished behavior, the evidence needed to accept it, and what works today versus what is partial, illustrative or future. Scope lives in the [MVP contract](docs/mvp/01-mvp-contract.md); epic [#346](https://github.com/afewell-hh/Demon/issues/346).
+
 ## Why Demon
 
 Modern platform and security groups are stuck between brittle CI/CD pipelines and manual runbooks that quietly drift. Demon exists to let those teams script complex operations with the same rigor they bring to code: declared once, replayed safely, and inspected afterward. A single ritual capsule can roll out a release, rotate credentials, or steer an incident bridge, yet every action is still gated by explicit policy and human approval where needed. Instead of duct-taping bespoke bots, Demon provides a dependable control plane with transparent audit trails that operations, compliance, and engineering can trust.
@@ -15,7 +17,7 @@ Every workflow step emits a **signed envelope** that captures inputs, outputs, a
 
 - **Contracts** (JSON Schemas + WIT) govern capsule interfaces and event shapes, ensuring runtime compatibility across dev, staging, and prod.
 - **Envelopes** wrap each event with metadata (timestamp, nonce, signature), making every step portable, auditable, and reproducible.
-- **Replay guarantees** allow operations teams to re-run rituals from checkpoint or re-verify completed workflows without side effects, powered by fingerprint matching and deterministic execution.
+- **Replay guarantees** (design intent; `demonctl run --replay` is accepted but not yet acted on — unverified end to end, see [active goal](docs/mvp/03-active-goal.md)) allow operations teams to re-run rituals from checkpoint or re-verify completed workflows without side effects, powered by fingerprint matching and deterministic execution.
 
 The contract registry keeps schema changes honest, while approval gates ensure humans stay in the loop exactly where their judgment matters.
 
@@ -143,7 +145,7 @@ cargo run -p demonctl -- flow export --ritual echo --output my_flow.yaml
 # Validate flow manifest (dry-run)
 cargo run -p demonctl -- flow import --file my_flow.json --dry-run
 
-# Submit flow to Agent Flow API (requires JWT)
+# Submit flow to Agent Flow API (requires JWT; validates and returns a digest only — does not yet persist, emit events or execute)
 export DEMONCTL_JWT="your-jwt-token"
 cargo run -p demonctl -- flow import --file my_flow.json --api-url http://localhost:3000
 ```
@@ -190,6 +192,8 @@ For complete versioning policy, contract specifications, and client integration 
 Demon provides visual tools for exploring contracts, visualizing ritual execution, and authoring agent-driven workflows.
 
 ### Canvas UI — Interactive DAG Viewer
+
+> **Illustrative:** the viewer currently renders built-in mock graph data and simulated telemetry, not a real run. Real-run inspection is future work (#353).
 
 View ritual execution flows as interactive force-directed graphs with live telemetry overlays:
 
@@ -260,7 +264,7 @@ curl -H "Authorization: Bearer $JWT_TOKEN" \
      -H "X-Demon-API-Version: v1" \
      http://localhost:3000/api/contracts
 
-# Submit an agent-authored flow
+# Submit an agent-authored flow (validation + digest only; execution not wired — see docs/mvp/03-active-goal.md)
 curl -X POST \
      -H "Authorization: Bearer $JWT_TOKEN" \
      -H "Content-Type: application/json" \
