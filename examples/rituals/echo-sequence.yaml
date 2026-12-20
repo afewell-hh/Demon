@@ -1,0 +1,30 @@
+id: echo-sequence
+version: '1.0'
+name: Echo Sequence
+description: Three echo tasks run once each in definition order under one run ID.
+
+states:
+  - name: First
+    type: task
+    action:
+      functionRef:
+        refName: echo
+        arguments:
+          message: "one"
+    end: false
+  - name: Second
+    type: task
+    action:
+      functionRef:
+        refName: echo
+        arguments:
+          message: "two"
+    end: false
+  - name: Third
+    type: task
+    action:
+      functionRef:
+        refName: echo
+        arguments:
+          message: "three"
+    end: true

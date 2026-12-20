@@ -117,6 +117,12 @@ impl Engine {
         let run_id = Uuid::new_v4().to_string();
         info!(ritual = %ritual_id, %run_id, "ritual.start");
 
+        if spec.states.len() > 1 {
+            return self
+                .run_sequence(&spec, &ritual_id, &run_id, emit_completion_stdout)
+                .await;
+        }
+
         let state = spec
             .states
             .first()
@@ -125,63 +131,22 @@ impl Engine {
 
         match state {
             State::Task { action, end, .. } => {
-                let tenant_id = "default"; // TODO: Extract from ritual spec or context
                 let capability = action.function_ref.ref_name.clone();
 
-                if let Some(ref mut kernel) = self.policy_kernel {
-                    let decision = kernel.allow_and_count(tenant_id, &capability);
-
-                    let policy_event = json!({
-                        "event": "policy.decision:v1",
-                        "ritualId": ritual_id,
-                        "runId": run_id,
-                        "ts": chrono::Utc::now().to_rfc3339(),
-                        "tenantId": tenant_id,
-                        "capability": capability,
-                        "decision": {
-                            "allowed": decision.allowed,
-                            "reason": if decision.allowed { null } else { json!("limit_exceeded") }
-                        },
-                        "quota": {
-                            "limit": decision.limit,
-                            "windowSeconds": decision.window_seconds,
-                            "remaining": decision.remaining
-                        }
+                if !self.policy_allows(&ritual_id, &run_id, &capability)? {
+                    let evt = json!({
+                      "event": "ritual.completed:v1",
+                      "ritualId": ritual_id,
+                      "runId": run_id,
+                      "ts": chrono::Utc::now().to_rfc3339(),
+                      "outputs": null,
+                      "reason": "policy_denied"
                     });
-                    println!("{}", serde_json::to_string_pretty(&policy_event)?);
-
-                    if !decision.allowed {
-                        warn!(
-                            ritual = %ritual_id,
-                            %run_id,
-                            %tenant_id,
-                            capability = %capability,
-                            "ritual denied due to quota limits"
-                        );
-                        let evt = json!({
-                          "event": "ritual.completed:v1",
-                          "ritualId": ritual_id,
-                          "runId": run_id,
-                          "ts": chrono::Utc::now().to_rfc3339(),
-                          "outputs": null,
-                          "reason": "policy_denied"
-                        });
-                        if emit_completion_stdout {
-                            println!("{}", serde_json::to_string_pretty(&evt)?);
-                        }
-                        info!(ritual = %ritual_id, %run_id, "ritual.end");
-                        return Ok(evt);
+                    if emit_completion_stdout {
+                        println!("{}", serde_json::to_string_pretty(&evt)?);
                     }
-
-                    info!(
-                        ritual = %ritual_id,
-                        %run_id,
-                        %tenant_id,
-                        capability = %capability,
-                        limit = decision.limit,
-                        remaining = decision.remaining,
-                        "policy decision: allowed"
-                    );
+                    info!(ritual = %ritual_id, %run_id, "ritual.end");
+                    return Ok(evt);
                 }
 
                 let out = self
@@ -213,7 +178,141 @@ impl Engine {
             }
         }
     }
+
+    /// Evaluate the policy kernel (if configured) for one dispatch. Emits the
+    /// `policy.decision:v1` event and returns whether the dispatch is allowed.
+    fn policy_allows(&mut self, ritual_id: &str, run_id: &str, capability: &str) -> Result<bool> {
+        let tenant_id = "default"; // TODO: Extract from ritual spec or context
+        let Some(ref mut kernel) = self.policy_kernel else {
+            return Ok(true);
+        };
+        let decision = kernel.allow_and_count(tenant_id, capability);
+
+        let policy_event = json!({
+            "event": "policy.decision:v1",
+            "ritualId": ritual_id,
+            "runId": run_id,
+            "ts": chrono::Utc::now().to_rfc3339(),
+            "tenantId": tenant_id,
+            "capability": capability,
+            "decision": {
+                "allowed": decision.allowed,
+                "reason": if decision.allowed { null } else { json!("limit_exceeded") }
+            },
+            "quota": {
+                "limit": decision.limit,
+                "windowSeconds": decision.window_seconds,
+                "remaining": decision.remaining
+            }
+        });
+        println!("{}", serde_json::to_string_pretty(&policy_event)?);
+
+        if !decision.allowed {
+            warn!(
+                ritual = %ritual_id,
+                %run_id,
+                %tenant_id,
+                capability = %capability,
+                "ritual denied due to quota limits"
+            );
+            return Ok(false);
+        }
+        info!(
+            ritual = %ritual_id,
+            %run_id,
+            %tenant_id,
+            capability = %capability,
+            limit = decision.limit,
+            remaining = decision.remaining,
+            "policy decision: allowed"
+        );
+        Ok(true)
+    }
+
+    /// Validate a multi-state ritual before any dispatch. Supported subset: every
+    /// state is a `task` calling `echo`; state names are unique; all states but the
+    /// last have `end: false` and the last has `end: true`.
+    fn validate_sequence(spec: &RitualSpec) -> Result<()> {
+        let last = spec.states.len() - 1;
+        let mut seen = std::collections::HashSet::new();
+        for (
+            i,
+            State::Task {
+                name, action, end, ..
+            },
+        ) in spec.states.iter().enumerate()
+        {
+            let step = i + 1;
+            let ref_name = &action.function_ref.ref_name;
+            if ref_name != SEQUENCE_SUPPORTED_REF {
+                anyhow::bail!(
+                    "unsupported sequence: step {step} '{name}' uses refName '{ref_name}'; \
+                     multi-step rituals currently support only '{SEQUENCE_SUPPORTED_REF}' tasks"
+                );
+            }
+            if !seen.insert(name.as_str()) {
+                anyhow::bail!("ambiguous sequence: step {step} reuses state name '{name}'");
+            }
+            if i == last && !*end {
+                anyhow::bail!("ambiguous sequence: final step {step} '{name}' must set end: true");
+            }
+            if i != last && *end {
+                anyhow::bail!(
+                    "ambiguous sequence: step {step} '{name}' sets end: true but is not the final step"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Run a validated multi-task sequence in definition order under one run ID.
+    /// Stops at the first denied or failed step; only the final step's output is
+    /// reported as the successful result.
+    async fn run_sequence(
+        &mut self,
+        spec: &RitualSpec,
+        ritual_id: &str,
+        run_id: &str,
+        emit_completion_stdout: bool,
+    ) -> Result<serde_json::Value> {
+        Self::validate_sequence(spec)?;
+
+        let mut last_out = null;
+        for (i, State::Task { name, action, .. }) in spec.states.iter().enumerate() {
+            let step = i + 1;
+            let ref_name = &action.function_ref.ref_name;
+            if !self.policy_allows(ritual_id, run_id, ref_name)? {
+                anyhow::bail!(
+                    "step {step} '{name}' (refName '{ref_name}') denied by policy (policy_denied); \
+                     later steps were not run"
+                );
+            }
+            last_out = self
+                .router
+                .dispatch(ref_name, &action.function_ref.arguments, run_id, ritual_id)
+                .await
+                .with_context(|| {
+                    format!("step {step} '{name}' (refName '{ref_name}') failed; later steps were not run")
+                })?;
+        }
+
+        let evt = json!({
+          "event": "ritual.completed:v1",
+          "ritualId": ritual_id,
+          "runId": run_id,
+          "ts": chrono::Utc::now().to_rfc3339(),
+          "outputs": last_out
+        });
+        if emit_completion_stdout {
+            println!("{}", serde_json::to_string_pretty(&evt)?);
+        }
+        info!(ritual = %ritual_id, %run_id, "ritual.end");
+        Ok(evt)
+    }
 }
+
+/// The only capability allowed in multi-step sequences (side-effect free).
+const SEQUENCE_SUPPORTED_REF: &str = "echo";
 
 #[cfg(test)]
 mod tests {
